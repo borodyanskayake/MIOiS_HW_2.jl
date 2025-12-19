@@ -1,0 +1,125 @@
+using LinearAlgebra
+using Arpack
+using Plots
+
+function metod_lanzosh(M, N, k::Int)
+b = rand(N); b = b/ norm(b);
+K = Matrix{Float64}(undef, N, k)
+K[:, 1] = b
+for i in 2:k
+    K[:, i] = M * K[:, i-1]
+end
+Q, _ = qr(K)
+Q̃ = Q[:, 1:k]
+T = Q̃' * M * Q̃
+
+Λ_en, Φ_en = eigen(T)
+λ = Λ_en[1]
+ϕ = Φ_en[:, 1]
+v = Q̃ * ϕ
+
+Λ_s, Φ_s = eigs(M; nev = k)
+Λ_sr = real.(Λ_s)
+sort!(Λ_sr)
+
+raz = abs(λ - Λ_sr[1])
+
+M -= λ * v * v'
+
+return M, λ, v, raz
+end
+
+function krug_lanzosha(A, N, k::Int, m::Int)
+    i = 1
+    sobstv_zn = Vector{Float64}(undef, k)
+    sobstv_vect = Matrix{Float64}(undef, N, k)
+    pogr = Vector{Float64}(undef, k)
+    A1 = copy(A)
+    for i in 1:k
+        M, λ, ϕ, raz = metod_lanzosh(A1, N, m)
+        sobstv_zn[i] = λ
+        sobstv_vect[:, i] = ϕ
+        pogr[i] = raz
+        A1 = M
+    end
+    return sobstv_zn, sobstv_vect, pogr
+end
+
+function graphics(A, N, k, m_values)
+    all_zn = []
+    all_osh = []
+    all_modes = []
+    
+    for m in m_values
+        sobstv_zn, sobstv_vect, pogr = krug_lanzosha(A, N, k, m)
+        push!(all_zn, sobstv_zn)
+        push!(all_osh, pogr)
+        push!(all_modes, sobstv_vect)
+    end
+
+    p1 = plot(size=(800, 400), title="Зависимость ошибки от собственных значений", 
+              xlabel="Собственные значения", ylabel="Ошибка", legend=:topright)
+    
+    colors = [:blue, :red, :green, :orange, :purple, :brown, :pink]
+
+    for (idx, m) in enumerate(m_values)
+        zn = all_zn[idx]
+        osh = all_osh[idx]
+
+        scatter!(p1, zn, osh, 
+                 label="m=$m", 
+                 color=colors[idx], 
+                 marker=:circle, 
+                 markersize=6)
+        plot!(p1, zn, osh, 
+              color=colors[idx], 
+              linewidth=1, 
+              alpha=0.5, 
+              label="")
+    end
+
+    p2 = plot(size=(800, 400), title="Первые 5 мод колебаний", 
+              xlabel="Индекс компоненты вектора", ylabel="Амплитуда", legend=:topright)
+    
+    last_idx = length(m_values)
+    modes = all_modes[last_idx]
+    num_modes_to_plot = min(5, size(modes, 2))
+  
+    mode_colors = [:blue, :red, :green, :orange, :purple]
+    
+    for mode_num in 1:num_modes_to_plot
+        mode_vector = modes[:, mode_num]
+        
+        plot!(p2, 1:length(mode_vector), mode_vector, 
+              label="Мода $mode_num", 
+              color=mode_colors[mode_num], 
+              linewidth=2, 
+              alpha=0.7)
+    end
+    
+    display(p1)
+    display(p2)
+    
+    return p1, p2
+end
+
+
+using FlexibleMultibody
+using Gridap, GridapGmsh
+using FlexibleMultibody: applydirichelet!, write_solution_to_vtk
+mat = LinearElasticMaterial(2.1e11, 0.3, 7.85e3)
+
+rbe_info = [
+    RBEInfo("left_hole", VectorValue(0.0, 0.0, 0.0)),
+    RBEInfo("right_hole", VectorValue(0.7, 0.0, 0.0)),
+]
+
+fl_rod = FlexibleComponent("link_mesh.msh", mat; rbe_info);
+
+A = fl_rod.mK
+A = A' * A + 0.1 * I
+N = size(A, 1)
+k = 10
+m = [10, 30, 50, 70, 90]
+
+return graphics(A, N, k, m)
