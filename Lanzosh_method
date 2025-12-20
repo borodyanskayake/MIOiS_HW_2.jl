@@ -117,7 +117,6 @@ rbe_info = [
 fl_rod = FlexibleComponent("link_mesh.msh", mat; rbe_info);
 
 A = fl_rod.mK
-A = A' * A + 0.1 * I
 N = size(A, 1)
 k = 10
 m = [10, 30, 50, 70, 90]
